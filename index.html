@@ -36,10 +36,9 @@
 <body class="bg-slate-900 text-slate-900">
     <div id="root"></div>
 
-    <!-- CORRECCIÓN APLICADA: data-presets="react" (Quitamos 'env' para evitar error de require) -->
     <script type="text/babel" data-type="module" data-presets="react">
         // ==========================================
-        // 1. CONFIGURACIÓN DE FIREBASE (PRODUCCIÓN)
+        // 1. CONFIGURACIÓN DE FIREBASE Y TELEGRAM
         // ==========================================
         const firebaseConfig = {
             apiKey: "AIzaSyC7Q5umjaggIFFCfVGF_voUFkOyGn4GOvw",
@@ -51,6 +50,9 @@
         };
         
         const APP_ID = "bar-sanchez-prod-v1";
+
+        const TELEGRAM_BOT_TOKEN = "9025986744:AAEzWdXnAPDJxmuVLyHCTc183ujYEdKTZFU";
+        const TELEGRAM_CHAT_ID = "6436062752";
         // ==========================================
 
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
@@ -67,6 +69,28 @@
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
+
+        // --- ENVÍO DE ALERTAS A TELEGRAM ---
+        const escapeHtml = (str) => String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+
+        const sendTelegramAlert = (tableId, msg) => {
+            const safeTable = escapeHtml(tableId);
+            const safeMsg = msg ? `\n📝 <b>Pedido:</b> ${escapeHtml(msg)}` : '\n🔔 <i>Solicita mesero</i>';
+            const text = `🚨 <b>NUEVO PEDIDO - BAR SANCHEZ</b>\n📍 <b>Mesa:</b> ${safeTable}${safeMsg}`;
+
+            fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    chat_id: TELEGRAM_CHAT_ID,
+                    text: text,
+                    parse_mode: "HTML"
+                })
+            }).catch(err => console.error("Error enviando a Telegram:", err));
+        };
 
         // --- SERVICE WORKER INTEGRADO (Anti-Sueño) ---
         const swCode = `
@@ -514,6 +538,7 @@
                     setTimeout(() => {
                         const newReq = { id: Math.random().toString(), tableId: activeTableName, status: 'pending', timestamp: { seconds: Date.now()/1000 }, message: msg };
                         setRequests(prev => [newReq, ...prev]);
+                        sendTelegramAlert(activeTableName, msg);
                         startCooldown();
                         setCustomOrderText('');
                         setIsSending(false);
@@ -528,6 +553,7 @@
                         timestamp: serverTimestamp(),
                         message: msg
                     });
+                    sendTelegramAlert(activeTableName, msg);
                     if (navigator.vibrate) navigator.vibrate(50);
                     startCooldown();
                     setCustomOrderText('');
@@ -550,6 +576,7 @@
 
             const handleSimulateRequest = async () => {
                 sendNotification("Prueba", "Sistema Operativo OK");
+                sendTelegramAlert("Mesa Prueba", "Simulacro Admin");
                 if (isDemoMode) {
                     const newReq = { id: Math.random().toString(), tableId: 'Mesa Prueba', status: 'pending', timestamp: { seconds: Date.now()/1000 }, message: 'Simulacro Demo' };
                     setRequests(prev => [newReq, ...prev]);
@@ -585,7 +612,7 @@
 
             if (loading) return <div className="h-screen flex items-center justify-center bg-gray-100">Cargando...</div>;
 
-            // PANTALLA 1: CIERRE GLOBAL (Admin cerró turno) -> SIN BOTÓN DE SALIDA
+            // PANTALLA 1: CIERRE GLOBAL (Admin cerró turno)
             if (!isStoreOpen && view !== 'admin') {
                 return <GoodbyeScreen 
                     title="¡Gracias por tu visita!" 
@@ -593,7 +620,7 @@
                 />;
             }
 
-            // PANTALLA 2: CIERRE INDIVIDUAL (Admin liberó la mesa) -> REDIRIGE A SELECCIÓN MESA
+            // PANTALLA 2: CIERRE INDIVIDUAL (Admin liberó la mesa)
             if (sessionEnded && view !== 'admin') {
                 return <GoodbyeScreen 
                     title="¡Hasta Pronto!" 
@@ -698,7 +725,7 @@
                 );
             }
 
-            // Cliente (Igual)
+            // Cliente
             if (view === 'customer') {
                 if (!activeTableName) {
                     return (
@@ -742,7 +769,7 @@
                 );
             }
 
-            // Landing (Solo visible si el admin vuelve atrás manualmente)
+            // Landing
             if (view === 'landing') {
                 return (
                     <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-6 text-white font-sans">
